@@ -6,6 +6,7 @@ import type { OAuthConfig } from "../config-schema.js";
 import { clientRejection } from "./client-policy.js";
 import { IssuerMismatchError, fetchIssuerMetadata } from "./discovery.js";
 import { patientIdFromClaim } from "./patient-claim.js";
+import { recordRejectedToken, recordTokenSnapshot } from "../inspector.js";
 
 /**
  * Validates access tokens as JWTs against the issuer's JWKS (RFC 9068 style).
@@ -105,6 +106,7 @@ export class JwtTokenVerifier implements OAuthTokenVerifier {
         throw new ServerError("Authorization server keys are unavailable");
       }
       console.error(`[oauth] rejected token: ${describe(error)}${audienceDetail(error)}`);
+      recordRejectedToken("rejectedMcpAccessToken", token, describe(error));
       throw new InvalidTokenError("The access token is invalid or expired");
     }
 
@@ -112,6 +114,7 @@ export class JwtTokenVerifier implements OAuthTokenVerifier {
     const rejection = clientRejection(clientId, this.config.clientPolicy);
     if (rejection) {
       console.error(`[oauth] rejected token: ${rejection} (client_id=${JSON.stringify(clientId ?? null)})`);
+      recordRejectedToken("rejectedMcpAccessToken", token, rejection, payload);
       throw new InvalidTokenError("The access token is invalid or expired");
     }
 
@@ -120,9 +123,12 @@ export class JwtTokenVerifier implements OAuthTokenVerifier {
       patient = patientIdFromClaim(payload[this.config.patientClaim]);
       if (!patient) {
         console.error(`[oauth] rejected token: no usable "${this.config.patientClaim}" claim (sub=${JSON.stringify(payload.sub)})`);
+        recordRejectedToken("rejectedMcpAccessToken", token, `No usable "${this.config.patientClaim}" claim`, payload);
         throw new InsufficientScopeError("The access token does not identify a patient");
       }
     }
+
+    recordTokenSnapshot("mcpAccessToken", payload, "verified");
 
     return {
       token,

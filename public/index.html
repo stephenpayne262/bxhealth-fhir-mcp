@@ -21,13 +21,13 @@
       <noscript>Enable JavaScript to view live checks, or request <a href="/dashboard/status">the JSON status endpoint</a>.</noscript>
     </section>
     <section aria-labelledby="connect-title"><h2 id="connect-title">Connect your assistant</h2>
-      <p>First configure AIC to allow this site's CIMD URLs and the MCP audience above. Login callbacks run on your computer, not in Kubernetes. AIC must be able to fetch the CIMD documents over public HTTPS; localhost URLs are for previewing this page only. Leave client secrets blank for these public clients. Never paste access tokens into chat.</p>
-      <article><h3>Claude Code</h3><p>Register the HTTP server, then run <code>/mcp</code> in Claude Code and authenticate. Remove an existing entry with the same name before replacing it.</p>
-<pre><button class="copy-button" type="button">Copy command</button><code>claude mcp add --transport http \
-  --client-id {{ORIGIN}}/cimd/claude-code.json \
+      <p>Configure AIC to allow the public CIMD URLs below and the MCP audience above. The MCP endpoint can be local or public; AIC must fetch each client metadata document from public HTTPS. For local Docker, this directory can be GitHub Pages: <code>{{CIMD_BASE_URL}}</code>. Login callbacks run on your computer. Leave client secrets blank for these public clients. Never paste access tokens into chat.</p>
+      <article><h3>Claude Code</h3><p>Run this command in a terminal, then use <code>/mcp</code> in Claude Code to authenticate. Remove an existing entry with the same name before replacing it.</p>
+    <pre><button class="copy-button" type="button">Copy command</button><code>claude mcp add --transport http \
+      --client-id {{CIMD_BASE_URL}}claude-code.json \
   --callback-port 8765 \
   bxhealth-fhir {{PUBLIC_URL}}</code><span class="copy-status" role="status" aria-live="polite"></span></pre>
-      <a href="/cimd/claude-code.json">Claude Code client metadata</a></article>
+      <a href="{{CIMD_BASE_URL}}claude-code.json">Claude Code client metadata</a></article>
       <article><h3>Gemini CLI</h3><p>Merge this entry into your Gemini settings (for example <code>~/.gemini/settings.json</code>), preserving other servers. Then run <code>/mcp auth bxhealth-fhir</code> in Gemini.</p>
 <pre><button class="copy-button" type="button">Copy settings</button><code>{
   "mcpServers": {
@@ -35,21 +35,21 @@
       "httpUrl": "{{PUBLIC_URL}}",
       "oauth": {
         "enabled": true,
-        "clientId": "{{ORIGIN}}/cimd/gemini-cli.json",
+        "clientId": "{{CIMD_BASE_URL}}gemini-cli.json",
         "redirectUri": "http://localhost:7777/oauth/callback",
         "scopes": ["fhir-mcp:read"]
       }
     }
   }
-}</code><span class="copy-status" role="status" aria-live="polite"></span></pre><a href="/cimd/gemini-cli.json">Gemini CLI client metadata</a></article>
+  }</code><span class="copy-status" role="status" aria-live="polite"></span></pre><a href="{{CIMD_BASE_URL}}gemini-cli.json">Gemini CLI client metadata</a></article>
       <article><h3>MCP Inspector</h3><pre><button class="copy-button" type="button">Copy command</button><code>npx @modelcontextprotocol/inspector</code><span class="copy-status" role="status" aria-live="polite"></span></pre>
-        <ol><li>Select <strong>Streamable HTTP</strong> and URL <code>{{PUBLIC_URL}}</code>.</li><li>Set OAuth client ID to <code>{{ORIGIN}}/cimd/mcp-inspector.json</code>, request scope <code>fhir-mcp:read</code>, and connect/authenticate.</li><li>Keep the callback on port 6274. If using direct browser mode, configure the server's allowed origins for your Inspector origin.</li></ol>
+        <ol><li>Select <strong>Streamable HTTP</strong> and URL <code>{{PUBLIC_URL}}</code>.</li><li>Set OAuth client ID to <code>{{CIMD_BASE_URL}}mcp-inspector.json</code>, request scope <code>fhir-mcp:read</code>, and connect/authenticate.</li><li>Keep the callback on port 6274. If using direct browser mode, configure the server's allowed origins for your Inspector origin.</li></ol>
         <p>Run Inspector only in your approved development environment; this command is not a Kubernetes deployment command.</p>
-        <a href="/cimd/mcp-inspector.json">MCP Inspector client metadata</a></article>
-      <article><h3>VS Code</h3><pre><button class="copy-button" type="button">Copy command</button><code>code --add-mcp '{"name":"bxhealth-fhir","type":"http","url":"{{PUBLIC_URL}}","oauth":{"clientId":"{{ORIGIN}}/cimd/vscode.json"}}'</code><span class="copy-status" role="status" aria-live="polite"></span></pre>
-        <p>Run <strong>MCP: List Servers</strong>, select <code>bxhealth-fhir</code>, and authenticate. AIC does not currently advertise CIMD support. If VS Code attempts DCR and offers <strong>Copy URIs &amp; Proceed</strong>, enter the client metadata URL above manually and leave the secret blank.</p>
-        <p class="warning">VS Code may use its own client ID, <code>https://vscode.dev/oauth/client-metadata.json</code>; if so, AIC fetches that document and does not use this server's VS Code metadata. To use this server's document, configure the client ID shown above. For dynamic loopback callbacks, the stable URI omits the port (for example <code>http://127.0.0.1/</code>); verify AIC accepts the actual callback and any profile redirect-URI override. AIC must also allow the callback in its CSP.</p>
-        <a href="/cimd/vscode.json">VS Code client metadata</a></article>
+        <a href="{{CIMD_BASE_URL}}mcp-inspector.json">MCP Inspector client metadata</a></article>
+      <article><h3>VS Code</h3><pre><button class="copy-button" type="button">Copy command</button><code>code --add-mcp '{"name":"bxhealth-fhir","type":"http","url":"{{PUBLIC_URL}}","oauth":{"clientId":"{{CIMD_BASE_URL}}vscode.json"}}'</code><span class="copy-status" role="status" aria-live="polite"></span></pre>
+        <p>Run <strong>MCP: List Servers</strong>, select <code>bxhealth-fhir</code>, and authenticate. This command uses the public CIMD URL for OAuth and the MCP endpoint above for the server connection.</p>
+        <p class="warning">The VS Code CIMD document must list <code>http://127.0.0.1:*</code> in <code>redirect_uris</code>, and the AIC profile must allow wildcard loopback ports. AIC must also allow the callback in its content security policy.</p>
+        <a href="{{CIMD_BASE_URL}}vscode.json">VS Code client metadata</a></article>
     </section>
     <footer>Read-only and patient-scoped by default. Public diagnostics contain no credentials, patient records, or internal endpoint URLs. No automatic changes are made by these checks.</footer>
   </main>

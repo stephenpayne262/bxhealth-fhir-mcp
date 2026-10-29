@@ -10,6 +10,7 @@ import { loadOverrides } from "./admin/store.js";
 import { config, dataDir } from "./config.js";
 import { registerDashboard } from "./dashboard.js";
 import { healthz, readyzHandler } from "./health.js";
+import { recordAgentRequest } from "./inspector.js";
 import {
   protectedResourceMetadataHandler,
   protectedResourceMetadataPath,
@@ -98,17 +99,18 @@ export function buildApp(options: AppOptions = {}): express.Express {
   }
   const verifier = options.verifier ?? new JwtTokenVerifier(oauth);
   void verifier.init().catch(() => undefined); // warm up; failures are logged and retried
+  const cimdBaseUrl = config.server.cimdBaseUrl ?? new URL("/cimd/", publicUrl).href;
 
   const app = express();
   app.disable("x-powered-by");
-  registerDashboard(app, { publicUrl, issuer: oauth.issuer, jwksUri: oauth.jwksUri }, SERVER_VERSION);
+  registerDashboard(app, { publicUrl, cimdBaseUrl, issuer: oauth.issuer, jwksUri: oauth.jwksUri }, SERVER_VERSION);
 
   // Health endpoints are registered before the JSON body parser and carry no
   // auth: kubelet probes must not depend on either.
   app.get("/healthz", healthz);
   app.get("/readyz", readyzHandler(() => verifier.getStatus()));
 
-  const cimd = new CimdStore(publicUrl, loadOverrides(dataDir).cimd);
+  const cimd = new CimdStore(publicUrl, loadOverrides(dataDir).cimd, undefined, cimdBaseUrl);
   app.get(/^\/cimd\/([a-z0-9][a-z0-9-]{0,62})\.json$/, (req, res) => {
     const document = cimd.get(req.params[0]);
     if (!document) return void res.status(404).json({ error: "Not found" });
@@ -140,6 +142,15 @@ export function buildApp(options: AppOptions = {}): express.Express {
   );
 
   app.use(express.json({ limit: "4mb" }));
+  app.use("/mcp", (req: Request, _res: Response, next) => {
+    recordAgentRequest({
+      method: req.method,
+      userAgent: req.get("user-agent"),
+      sessionPresent: Boolean(sessionIdOf(req)),
+      body: req.body,
+    }, req.auth);
+    next();
+  });
 
   // ── POST /mcp: JSON-RPC in, JSON or SSE out ────────────────────────────────
   app.post("/mcp", async (req: Request, res: Response) => {

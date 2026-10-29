@@ -13,8 +13,9 @@ on port 80; the Service forwards to the app on port 3000.
   `exec format error` in CrashLoopBackOff, which reads like an app bug.
   Note this contradicts `bxhealth-demo-base/docs/setup-cluster.md`,
   which says the build needs an amd64 host; that doc is wrong.
-- Default StorageClass is `gp2`. This service is stateless and claims no
-  volume.
+- Default StorageClass is `gp2`. The only volume is the admin console's
+  `bxhealth-fhir-mcp-data` claim ([pvc.yaml](./pvc.yaml)); MCP sessions and
+  token diagnostics stay in memory.
 - The human kubeconfig authenticates through an **interactive OIDC exec
   plugin**, so it cannot be handed to CI (see below).
 
@@ -177,7 +178,10 @@ Before exposing the app, confirm with the cluster administrator:
   certificates or DNS.
 - The namespace exists, and GitHub's deploy identity targets this namespace.
 
-The app publicly serves these documents without OAuth or redirects:
+The app hosts the CIMD documents itself, publicly, without OAuth or redirects.
+Unlike local Docker, Kubernetes does not use GitHub Pages: leave
+`MCP_CIMD_BASE_URL` unset in `.env.k8s` and in the admin console, so each
+`client_id` is the document's own URL on this host:
 
 - `https://bxhealth-fhir-mcp.ping-devops.com/cimd/claude-code.json`
 - `https://bxhealth-fhir-mcp.ping-devops.com/cimd/gemini-cli.json`
@@ -187,15 +191,19 @@ The app publicly serves these documents without OAuth or redirects:
 Each response uses `MCP_PUBLIC_URL` to generate its exact `client_id`, not
 request headers. AIC must be able to fetch the public HTTPS URLs. Set the
 AIC CIMD profile's URL patterns to match these URLs (exactly one profile per
-URL), with token endpoint authentication method `none`. Configure the token
+URL), with token endpoint authentication method `none`. If the same tenant
+also serves local Docker, its GitHub Pages pattern and this host's pattern
+can share one profile or use two non-overlapping ones. Configure the token
 modification script's resource/audience mapping for
 `https://bxhealth-fhir-mcp.ping-devops.com/mcp`. Update each MCP client's
-server URL and client ID, then sign in again; cached local tokens have the
-old audience/client identity. Local callback URLs stay local. Verify VS
-Code's actual callback against the document: its portless loopback entry
-has not been verified against AIC's redirect matching. AIC's CORS and CSP
-configuration must also allow the client flows; see
-[the AIC setup guide](../../docs/aic-setup.md).
+server URL and client ID (copy the commands from the landing page), then sign
+in again; cached local tokens have the old audience/client identity. Local
+callback URLs stay local. For VS Code, enable **Allow wildcard ports in
+redirect URIs** on the CIMD profile; its document lists `http://127.0.0.1:*`
+([details](../../cimd/README.md#visual-studio-code)). If an earlier admin
+edit of `vscode` is saved on the PVC, reset it to the default in the admin
+console. AIC's CORS and CSP configuration must also allow the client flows;
+see [the AIC setup guide](../../docs/aic-setup.md).
 
 For ChatGPT, AIC must also allow `https://chatgpt.com/oauth/*` in exactly one
 CIMD profile. On that profile's Core tab, allow `openid`, `email`, and
@@ -303,3 +311,23 @@ PersistentVolumeClaim, so they survive restarts and redeploys. Create the claim 
 your own account (the CI account can't): `kubectl apply -n $NS -f infra/k8s/pvc.yaml`.
 Saved edits take precedence over the Secret, so delete the override (or the claim) to go
 back to the Secret's values.
+
+### Ping (OIDC) admin login
+
+Optional, alongside or instead of the static password. In `.env.k8s`, set
+`MCP_ADMIN_OIDC_CLIENT_SECRET` and `MCP_ADMIN_OIDC_ALLOWED_SUBJECTS`, then
+recreate the Secret and restart. In AIC, configure the `mcpadmin` client as
+in [the AIC setup guide](../../docs/aic-setup.md#10-admin-console-login-client),
+with the redirect URI `https://bxhealth-fhir-mcp.ping-devops.com/admin/oidc/callback`
+and `https://bxhealth-fhir-mcp.ping-devops.com` in the tenant CSP's
+`form-action`. Allowed subjects are the `sub` values of ID tokens issued *to
+`mcpadmin`*, which can differ from another client's `sub` for the same user.
+
+### Token diagnostics and logging
+
+The **Admin only, view tokens** tab shows decoded claims of the latest
+accepted and rejected tokens; it is in memory, so a restart empties it. Keep
+`MCP_LOG_LEVEL` unset (`info`) in the cluster. To debug a rejected admin login,
+set `MCP_LOG_LEVEL=debug` in `.env.k8s`, recreate the Secret, restart, read
+`kubectl logs -n $NS deploy/bxhealth-fhir-mcp | grep admin-oidc`, then set it
+back. Debug output includes the `sub` of rejected admin logins.

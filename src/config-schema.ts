@@ -55,6 +55,7 @@ function secureUrl(name: string) {
 const EnvSchema = z
   .object({
     MCP_TRANSPORT: z.enum(["stdio", "http"]).default("stdio"),
+    MCP_LOG_LEVEL: z.enum(["info", "debug"]).default("info"),
     PORT: positiveInt(3000),
     HOST: z.string().default("0.0.0.0"),
     MCP_SESSION_IDLE_MINUTES: positiveInt(30),
@@ -63,6 +64,7 @@ const EnvSchema = z
     MCP_ALLOWED_ORIGINS: list(/,/),
 
     MCP_PUBLIC_URL: secureUrl("MCP_PUBLIC_URL").optional(),
+    MCP_CIMD_BASE_URL: secureUrl("MCP_CIMD_BASE_URL").optional(),
     OAUTH_ISSUER: secureUrl("OAUTH_ISSUER").optional(),
     OAUTH_AUDIENCE: optionalString,
     OAUTH_REQUIRED_SCOPES: z
@@ -82,6 +84,9 @@ const EnvSchema = z
     MCP_PATIENT_SCOPED: bool(true),
     MCP_ADMIN: optionalString,
     MCP_ADMIN_PASSWORD: z.string().optional().transform((v) => (v ? v : undefined)),
+    MCP_ADMIN_OIDC_CLIENT_SECRET: z.string().optional().transform((v) => (v ? v : undefined)),
+    MCP_ADMIN_OIDC_ALLOWED_SUBJECTS: list(/,/),
+    MCP_ADMIN_OIDC_TOKEN_AUTH_METHOD: z.enum(["client_secret_basic", "client_secret_post"]).default("client_secret_basic"),
     MCP_DATA_DIR: optionalString,
     OAUTH_PATIENT_CLAIM: z.string().trim().min(1).default("patient"),
 
@@ -131,6 +136,30 @@ const EnvSchema = z
         path: ["MCP_ADMIN_PASSWORD"],
         message: "must be at least 12 characters",
       });
+    }
+    const adminOidcConfigured = Boolean(env.MCP_ADMIN_OIDC_CLIENT_SECRET || env.MCP_ADMIN_OIDC_ALLOWED_SUBJECTS.length);
+    if (adminOidcConfigured) {
+      if (!env.MCP_ADMIN_OIDC_CLIENT_SECRET) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["MCP_ADMIN_OIDC_CLIENT_SECRET"],
+          message: "is required when MCP_ADMIN_OIDC_ALLOWED_SUBJECTS is configured",
+        });
+      }
+      if (!env.MCP_ADMIN_OIDC_ALLOWED_SUBJECTS.length) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["MCP_ADMIN_OIDC_ALLOWED_SUBJECTS"],
+          message: "must contain at least one allowed OIDC subject when admin OIDC is configured",
+        });
+      }
+      if (env.MCP_TRANSPORT !== "http" || !env.OAUTH_ISSUER) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["MCP_ADMIN_OIDC_CLIENT_SECRET"],
+          message: "requires MCP_TRANSPORT=http and OAUTH_ISSUER",
+        });
+      }
     }
     for (const name of ["PINGONE_ENV_ID", "PINGONE_CLIENT_ID", "PINGONE_CLIENT_SECRET"] as const) {
       if (env[name]) {
@@ -220,6 +249,7 @@ export type FhirAuthConfig =
     };
 
 export interface Config {
+  logLevel: "info" | "debug";
   server: {
     transport: "stdio" | "http";
     port: number;
@@ -228,11 +258,23 @@ export interface Config {
     maxSessions: number;
     /** Canonical URL clients use to reach /mcp; the OAuth resource identifier. */
     publicUrl?: string;
+    /** Public directory containing CIMD documents; defaults to /cimd/ under publicUrl. */
+    cimdBaseUrl?: string;
     allowedOrigins: string[];
   };
   tools: { readOnly: boolean };
   /** Admin console login; absent means the console is disabled. */
-  admin?: { username: string; password: string };
+  admin?: {
+    username?: string;
+    password?: string;
+    oidc?: {
+      issuer: string;
+      clientId: string;
+      clientSecret: string;
+      tokenAuthMethod: "client_secret_basic" | "client_secret_post";
+      allowedSubjects: string[];
+    };
+  };
   /** Where admin overrides are persisted. */
   dataDir?: string;
   /** Present whenever the HTTP transport is selected; null for stdio. */
@@ -275,6 +317,9 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     );
   }
   const e = result.data;
+  const cimdBaseUrl = e.MCP_CIMD_BASE_URL
+    ? new URL(e.MCP_CIMD_BASE_URL.endsWith("/") ? e.MCP_CIMD_BASE_URL : `${e.MCP_CIMD_BASE_URL}/`).href
+    : e.MCP_PUBLIC_URL ? new URL("/cimd/", e.MCP_PUBLIC_URL).href : undefined;
 
   const oauth: OAuthConfig | null =
     e.MCP_TRANSPORT === "http"
@@ -306,6 +351,7 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
       : { mode: "none" };
 
   return {
+    logLevel: e.MCP_LOG_LEVEL,
     server: {
       transport: e.MCP_TRANSPORT,
       port: e.PORT,
@@ -313,10 +359,38 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
       sessionIdleMinutes: e.MCP_SESSION_IDLE_MINUTES,
       maxSessions: e.MCP_MAX_SESSIONS,
       publicUrl: e.MCP_PUBLIC_URL,
+      cimdBaseUrl,
       allowedOrigins: e.MCP_ALLOWED_ORIGINS,
     },
     tools: { readOnly: e.MCP_READ_ONLY },
-    admin: e.MCP_ADMIN && e.MCP_ADMIN_PASSWORD ? { username: e.MCP_ADMIN, password: e.MCP_ADMIN_PASSWORD } : undefined,
+    admin:
+      e.MCP_ADMIN && e.MCP_ADMIN_PASSWORD
+        ? {
+            username: e.MCP_ADMIN,
+            password: e.MCP_ADMIN_PASSWORD,
+            ...(e.MCP_ADMIN_OIDC_CLIENT_SECRET
+              ? {
+                  oidc: {
+                    issuer: e.OAUTH_ISSUER!,
+                    clientId: "mcpadmin",
+                    clientSecret: e.MCP_ADMIN_OIDC_CLIENT_SECRET,
+                    tokenAuthMethod: e.MCP_ADMIN_OIDC_TOKEN_AUTH_METHOD,
+                    allowedSubjects: e.MCP_ADMIN_OIDC_ALLOWED_SUBJECTS,
+                  },
+                }
+              : {}),
+          }
+        : e.MCP_ADMIN_OIDC_CLIENT_SECRET
+          ? {
+              oidc: {
+                issuer: e.OAUTH_ISSUER!,
+                clientId: "mcpadmin",
+                clientSecret: e.MCP_ADMIN_OIDC_CLIENT_SECRET,
+                tokenAuthMethod: e.MCP_ADMIN_OIDC_TOKEN_AUTH_METHOD,
+                allowedSubjects: e.MCP_ADMIN_OIDC_ALLOWED_SUBJECTS,
+              },
+            }
+          : undefined,
     dataDir: e.MCP_DATA_DIR,
     oauth,
     fhir: { baseUrl: e.FHIR_BASE_URL, version: "R4", auth: fhirAuth },

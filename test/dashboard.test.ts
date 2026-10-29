@@ -20,7 +20,21 @@ function stub(overrides: Record<string, () => Response> = {}, requests: string[]
     if (path === "/healthz") return Response.json({ status: "ok" });
     if (path === "/readyz") return Response.json({ status: "ready", oauth: { state: "ready" }, fhir: { versionMatches: true, baseUrl: "SECRET-INTERNAL-URL" } });
     if (path.startsWith("/.well-known/oauth-protected-resource")) return Response.json({ resource: publicUrl, authorization_servers: [issuer] });
-    if (path.startsWith("/cimd/")) return Response.json({ client_id: url, token_endpoint_auth_method: "none", redirect_uris: ["http://localhost/callback"] });
+    if (path.startsWith("/cimd/")) {
+      const name = path.split("/").at(-1)?.replace(/\.json$/, "");
+      const redirect_uris: Record<string, string[]> = {
+        "claude-code": ["http://localhost:8765/callback"],
+        "gemini-cli": ["http://localhost:7777/oauth/callback"],
+        "mcp-inspector": [
+          "http://127.0.0.1:6274/oauth/callback",
+          "http://127.0.0.1:6274/oauth/callback/debug",
+          "http://localhost:6274/oauth/callback",
+          "http://localhost:6274/oauth/callback/debug",
+        ],
+        vscode: ["http://127.0.0.1:*"],
+      };
+      return Response.json({ client_id: url, token_endpoint_auth_method: "none", redirect_uris: redirect_uris[name ?? ""] ?? [], scope: "fhir-mcp:read" });
+    }
     if (path === "/mcp") {
       assert.equal(init?.method, "POST");
       return new Response("", { status: 401, headers: { "WWW-Authenticate": 'Bearer resource_metadata="https://public.example/.well-known/oauth-protected-resource/mcp"' } });
@@ -41,6 +55,28 @@ test("dashboard checks public endpoints, FHIR, discovery and keys without exposi
   assert.ok(!JSON.stringify(report).includes("private-issuer"));
   assert.ok(!JSON.stringify(report).includes("SECRET-INTERNAL-URL"));
   assert.ok(!Number.isNaN(Date.parse(report.checkedAt)));
+});
+
+test("dashboard checks hosted CIMD URLs separately from the local MCP endpoint", async () => {
+  const requests: string[] = [];
+  const cimdBaseUrl = "https://stephenpayne262.github.io/cimd/";
+  const report = await createDashboardProbe({ publicUrl, cimdBaseUrl, issuer, fetcher: stub({}, requests) })();
+  assert.equal(report.checks.filter(check => check.id.startsWith("cimd-")).every(check => check.ok), true);
+  assert.ok(requests.includes(`${cimdBaseUrl}vscode.json`));
+  assert.ok(!requests.includes("https://public.example/cimd/vscode.json"));
+});
+
+test("dashboard rejects the old fixed-port VS Code metadata", async () => {
+  const cimdBaseUrl = "https://stephenpayne262.github.io/cimd/";
+  const report = await createDashboardProbe({ publicUrl, cimdBaseUrl, issuer, fetcher: stub({
+    [`${cimdBaseUrl}vscode.json`]: () => Response.json({
+      client_id: `${cimdBaseUrl}vscode.json`,
+      token_endpoint_auth_method: "none",
+      redirect_uris: ["http://127.0.0.1/"],
+      scope: "fhir-mcp:read",
+    }),
+  }) })();
+  assert.equal(report.checks.find(check => check.id === "cimd-vscode")?.ok, false);
 });
 
 test("dashboard shares concurrent refreshes and caches the completed report", async () => {

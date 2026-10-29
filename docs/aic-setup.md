@@ -242,6 +242,7 @@ explicitly. See the ChatGPT notes in [`cimd/README.md`](../cimd/README.md#chatgp
   | CIMD Client ID URL Patterns | Where the documents are hosted, as narrowly as possible, e.g. `https://<host>/<path>/*`. Anyone who can publish a file under this prefix becomes a client. For ChatGPT, add `https://chatgpt.com/oauth/*` only when enabling ChatGPT CIMD |
    | CIMD Metadata Override Deny List | `scope`, `grant_types`, `response_types`, `token_endpoint_auth_method`, `client_name` (step 7). Add `redirect_uri` to pin redirect URIs in the profile instead of trusting the document |
    | CIMD SSRF Protection Enabled | `true` (the default) |
+   | Allow wildcard ports in redirect URIs (Core tab) | On, for VS Code: its document lists `http://127.0.0.1:*` because it picks a new loopback port each login |
 
    If no profile matches a client ID, or more than one does, AIC returns
    `invalid_client`.
@@ -368,3 +369,39 @@ each member to their own records.
    FHIR CapabilityStatement with this token, so `fhir.versionMatches: true`
    shows that the grant and the endpoint both work. If the token can't be
    fetched, the server log has a `[fhir-auth]` line with AIC's error.
+
+## 10. Admin console login client
+
+Optional: lets admins sign in to `/admin` with Ping instead of, or as well
+as, the static password. The client ID is fixed to `mcpadmin`.
+
+1. **Create a confidential OAuth 2.0 client** `mcpadmin`:
+
+   | Setting | Value |
+   | --- | --- |
+   | Client type | Confidential, with a client secret |
+   | Grant types | Authorization Code |
+   | PKCE | Required, `S256` (the server always sends it) |
+   | Token endpoint authentication method | `client_secret_basic` (the default), or `client_secret_post` with `MCP_ADMIN_OIDC_TOKEN_AUTH_METHOD=client_secret_post`. Not `none` |
+   | Scopes | `openid email profile` (`openid` is required: the server validates the ID token) |
+   | Redirect URIs | `<MCP_PUBLIC_URL origin>/admin/oidc/callback`, e.g. `http://localhost:3000/admin/oidc/callback` and `https://bxhealth-fhir-mcp.ping-devops.com/admin/oidc/callback` |
+
+   Add each callback origin to the tenant CSP's `form-action` (section 8,
+   step 10).
+2. **Configure the server** with the client's secret and the allowed admins:
+
+   ```bash
+   MCP_ADMIN_OIDC_CLIENT_SECRET=...            # the mcpadmin client secret
+   MCP_ADMIN_OIDC_ALLOWED_SUBJECTS=sub-1,sub-2 # comma-separated, exact match
+   ```
+3. **Use the subject from an `mcpadmin` ID token.** The `sub` is the value
+   AIC issues to this client, which may differ from the same user's `sub`
+   in another client's tokens (pairwise subjects). To find it, attempt a
+   Ping login, then sign in with the static password and open **Admin only,
+   view tokens** > *Latest rejected admin ID token*; or set
+   `MCP_LOG_LEVEL=debug` and look for `ID token subject is not allowlisted`
+   in the log.
+
+If login fails with "Ping sign-in failed", those two places also show which
+check failed: issuer, audience (`mcpadmin`), `azp`, nonce, or the subject
+allowlist.

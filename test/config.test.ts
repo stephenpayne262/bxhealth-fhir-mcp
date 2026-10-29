@@ -11,6 +11,12 @@ const http = {
 };
 
 describe("transport and fail-closed rules", () => {
+  test("log level defaults to info and supports debug", () => {
+    assert.equal(parseConfig(base).logLevel, "info");
+    assert.equal(parseConfig({ ...base, MCP_LOG_LEVEL: "debug" }).logLevel, "debug");
+    assert.throws(() => parseConfig({ ...base, MCP_LOG_LEVEL: "trace" }), /MCP_LOG_LEVEL/);
+  });
+
   test("stdio needs only the FHIR URL and has no OAuth", () => {
     const config = parseConfig(base);
     assert.equal(config.server.transport, "stdio");
@@ -51,6 +57,31 @@ describe("transport and fail-closed rules", () => {
 
   test("the issuer is kept exactly as given, including :443", () => {
     assert.equal(parseConfig(http).oauth?.issuer, http.OAUTH_ISSUER);
+  });
+
+  test("admin OIDC can enable the console without static credentials and requires an allowlist", () => {
+    const parsed = parseConfig({
+      ...http,
+      MCP_ADMIN_OIDC_CLIENT_SECRET: "synthetic-secret",
+      MCP_ADMIN_OIDC_ALLOWED_SUBJECTS: "admin-a,admin-b",
+    });
+    assert.deepEqual(parsed.admin, {
+      oidc: {
+        issuer: http.OAUTH_ISSUER,
+        clientId: "mcpadmin",
+        clientSecret: "synthetic-secret",
+        tokenAuthMethod: "client_secret_basic",
+        allowedSubjects: ["admin-a", "admin-b"],
+      },
+    });
+    assert.throws(
+      () => parseConfig({ ...http, MCP_ADMIN_OIDC_CLIENT_SECRET: "synthetic-secret" }),
+      /MCP_ADMIN_OIDC_ALLOWED_SUBJECTS: must contain at least one allowed OIDC subject/
+    );
+    assert.throws(
+      () => parseConfig({ ...base, MCP_ADMIN_OIDC_CLIENT_SECRET: "synthetic-secret", MCP_ADMIN_OIDC_ALLOWED_SUBJECTS: "admin-a" }),
+      /requires MCP_TRANSPORT=http and OAUTH_ISSUER/
+    );
   });
 });
 
@@ -106,6 +137,15 @@ describe("client mode", () => {
 });
 
 describe("URL rules", () => {
+  test("CIMD base URL defaults under the MCP host and can use a separate HTTPS host", () => {
+    assert.equal(parseConfig(http).server.cimdBaseUrl, "https://mcp.example.com/cimd/");
+    assert.equal(
+      parseConfig({ ...http, MCP_CIMD_BASE_URL: "https://stephenpayne262.github.io/cimd" }).server.cimdBaseUrl,
+      "https://stephenpayne262.github.io/cimd/",
+    );
+    assert.throws(() => parseConfig({ ...http, MCP_CIMD_BASE_URL: "http://public.example.com/cimd" }), /MCP_CIMD_BASE_URL must use https/);
+  });
+
   test("http:// public URL is refused for a non-loopback host", () => {
     assert.throws(() => parseConfig({ ...http, MCP_PUBLIC_URL: "http://mcp.example.com/mcp" }), /must use https/);
   });

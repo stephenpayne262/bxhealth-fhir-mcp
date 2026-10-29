@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { parseConfig, parseDotEnv } from "./config-schema.js";
 import { defaultDataDir, loadOverrides } from "./admin/store.js";
 import { SETTING_KEYS } from "./admin/settings.js";
+import { setLogLevel } from "./logger.js";
 
 // Load .env from the project root (one level up from src/ or dist/) into
 // process.env, without pulling in a dependency. Values already present in the
@@ -35,3 +36,4 @@ for (const [key, value] of Object.entries(loadOverrides(dataDir).settings)) {
 }
 
 export const config = parseConfig(process.env);
+setLogLevel(config.logLevel);

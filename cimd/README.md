@@ -65,15 +65,21 @@ Templates for the MCP clients used with this server in `OAUTH_CLIENT_MODE=cimd`
 
 The HTTP app serves all five templates at `/cimd/claude-ai.json`, `/cimd/claude-code.json`,
 `/cimd/gemini-cli.json`, `/cimd/mcp-inspector.json`, and `/cimd/vscode.json`.
-Each response replaces `client_id` with the document path on the origin of
-`MCP_PUBLIC_URL`. Only these five documents are exposed, not this directory.
+Each response replaces `client_id` with `<MCP_CIMD_BASE_URL><name>.json`.
+With `MCP_CIMD_BASE_URL` unset, that is the document's own URL on the origin
+of `MCP_PUBLIC_URL`, which is how the Kubernetes deployment hosts them. Only
+these five documents (plus admin-added ones) are exposed, not this directory.
 For the Kubernetes deployment, see [the deployment guide](../infra/k8s/README.md).
 Local HTTP URLs are useful for checking responses but cannot be fetched by
 AIC as CIMD client IDs; use public HTTPS for authentication.
 
-These source templates retain the client IDs previously published at
-`https://stephenpayne262.github.io/cimd/`; keep the two in sync. The URL a
-document is served from *is* the client's ID, so to host them elsewhere:
+For local Docker, publish copies on public HTTPS (currently
+`https://stephenpayne262.github.io/cimd/`) and set `MCP_CIMD_BASE_URL` to that
+directory, so the landing page and dashboard use those URLs. The source
+templates keep the GitHub Pages client IDs; keep the two copies in sync. The
+admin console's **Copy to Clipboard** copies a document with the client ID
+already set for publishing. The URL a document is served from *is* the
+client's ID, so to host them elsewhere:
 
 1. Set each `client_id` to the exact URL the file will be served from.
 2. Publish the files on public HTTPS. AIC must be able to fetch them (no
@@ -121,23 +127,24 @@ force a new login.
 
 ## Visual Studio Code
 
-Use the document URL as the client ID and leave the client secret blank.
-VS Code may attempt DCR first; its **Copy URIs & Proceed** dialog allows
-manual client ID entry if automatic CIMD discovery is not used.
-The template's `http://127.0.0.1/` redirect is not verified against AIC's
-matching rules. Before login, compare the actual VS Code callback (including
-port and path) with the document and any profile overrides. Do not assume
-that a portless loopback URI permits every port in AIC.
+Use the document URL as the client ID and leave the client secret blank:
+
+```bash
+code --add-mcp '{"name":"bxhealth-fhir","type":"http","url":"<MCP URL>","oauth":{"clientId":"<CIMD base>vscode.json"}}'
+```
+
+VS Code picks a new loopback port on every login (for example
+`http://127.0.0.1:33418/`), so the document lists `http://127.0.0.1:*`. AIC
+matches redirect URIs exactly: a portless `http://127.0.0.1/` or a path
+wildcard such as `http://127.0.0.1/*` fails with `redirect_uri_mismatch`. On
+the AIC CIMD profile's **Core** tab, enable **Allow wildcard ports in
+redirect URIs**. If the profile pins `redirect_uri` through the metadata
+override deny list, add `http://127.0.0.1:*` to the profile's redirection URIs
+as well. The landing page dashboard fails the `CIMD: vscode` check until the
+published document lists this URI.
 
 `redirect_uris` is a JSON array of URI strings, not a comma- or
-space-delimited string. For a VS Code callback such as
-`http://127.0.0.1:33418/`, the stable loopback URI is
-`http://127.0.0.1/`; the client chooses a new port on each login. Do not put
-one observed ephemeral port in the document or use a wildcard port. RFC 8252
-recommends authorization servers allow any port for loopback IP redirect
-URIs, but verify that AIC honors this for your CIMD profile. If your profile
-pins `redirect_uri` using the metadata override denylist, configure and test
-that profile value as well.
+space-delimited string.
 
 If VS Code sends `client_id=https://vscode.dev/oauth/client-metadata.json`,
 AIC fetches that VS Code-hosted document; it does not use this project's

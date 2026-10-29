@@ -2,6 +2,9 @@ label { display: block; margin: 12px 0; font-weight: 600; }
 input, textarea { display: block; width: 100%; margin-top: 6px; padding: 10px; font: inherit; border: 1px solid #9fb4c0; border-radius: 8px; }
 textarea { font-family: ui-monospace, monospace; font-size: .9rem; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.admin-nav { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 20px; border-bottom: 1px solid #d7e2e8; }
+.admin-nav button { padding: 9px 14px; border-radius: 6px 6px 0 0; background: transparent; color: #126454; }
+.admin-nav button[aria-selected="true"] { background: #126454; color: #fff; }
 button.secondary { background: #516674; }
 button.danger { background: #8b2520; }
 [hidden] { display: none !important; }
@@ -11,4 +14,41 @@ button.danger { background: #8b2520; }
 .setting small { display: block; font-weight: 400; color: #516674; }
 .doc { border-top: 1px solid #d7e2e8; padding-top: 16px; margin-top: 16px; }
 .doc .actions { margin-top: 8px; }
+.token-snapshot { padding: 14px 0; }
+.token-snapshot h3 { margin: 0 0 8px; font-size: 1rem; }
+.token-snapshot pre { max-height: 60vh; overflow: auto; margin: 0; padding: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.token-snapshot code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.token-meta { margin: 0 0 8px; color: #516674; font-size: .82rem; }
+.token-rejection { margin: 0 0 8px; padding: 8px 12px; border-radius: 6px; background: #fff1f0; color: #8b2520; font-size: .88rem; }
 .badge { font-size: .75rem; background: #d7e2e8; border-radius: 10px; padding: 2px 8px; margin-left: 6px; }
+#inspector-launcher { position: fixed; z-index: 21; bottom: 18px; left: 18px; width: 48px; height: 48px; padding: 0; border-radius: 50%; box-shadow: 0 4px 18px #102c3b40; }
+#inspector-launcher span { display: block; position: relative; width: 17px; height: 17px; margin: auto; border: 2px solid white; border-radius: 50%; }
+#inspector-launcher span::after { content: ""; position: absolute; width: 8px; height: 2px; right: -6px; bottom: -3px; background: white; transform: rotate(48deg); }
+#inspector-panel { position: fixed; z-index: 20; left: 18px; bottom: 76px; width: min(640px, calc(100vw - 36px)); max-height: min(76vh, 760px); overflow: auto; padding: 20px; border: 1px solid #9fb4c0; border-radius: 10px; background: #fff; box-shadow: 0 12px 42px #102c3b40; }
+.inspector-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.inspector-heading .eyebrow { color: #126454; font-size: .7rem; letter-spacing: 0; }
+.inspector-heading h2 { margin-top: 4px; font-size: 1.25rem; }
+.inspector-heading .actions { flex-wrap: nowrap; }
+.inspector-heading button { padding: 8px 11px; }
+.inspector-note { color: #516674; font-size: .85rem; line-height: 1.5; }
+.inspector-flow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 0 14px; border-bottom: 1px solid #d7e2e8; color: #126454; font-size: .78rem; font-weight: 700; }
+.inspector-flow b { color: #bb7f16; }
+.inspector-event { margin: 0; padding: 14px 0; border-top: 1px solid #d7e2e8; }
+.inspector-event:first-child { border-top: 0; }
+.inspector-event-title { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.inspector-event-title time { color: #516674; font-size: .78rem; white-space: nowrap; }
+.inspector-event dl { display: grid; grid-template-columns: minmax(105px, .7fr) minmax(0, 1.5fr); gap: 4px 12px; margin: 10px 0 0; font-size: .78rem; }
+.inspector-detail { display: contents; }
+.inspector-detail dt { color: #516674; overflow-wrap: anywhere; }
+.inspector-detail dd { margin: 0; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+.inspector-empty { padding: 18px 0 4px; color: #516674; }
+.login-divider { display: flex; align-items: center; gap: 12px; max-width: 420px; margin: 20px 0; color: #516674; font-size: .85rem; }
+.login-divider::before, .login-divider::after { content: ""; height: 1px; flex: 1; background: #d7e2e8; }
+.ping-login { display: flex; align-items: center; justify-content: center; gap: 10px; width: min(100%, 420px); background: #fff; color: #142d3c; border: 1px solid #9fb4c0; }
+.ping-login span { display: grid; place-items: center; width: 23px; height: 23px; border-radius: 50%; background: #126454; color: #fff; font-weight: 700; }
+@media (max-width: 520px) {
+	#inspector-panel { inset: 8px; width: auto; max-height: none; padding: 16px; }
+	.inspector-heading { align-items: flex-start; }
+	.inspector-heading .actions { gap: 5px; }
+	.inspector-heading button { padding: 7px; }
+}

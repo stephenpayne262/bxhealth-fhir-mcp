@@ -2,6 +2,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   let csrf = "";
+  let inspectorTimer;
 
   function say(text, isError) {
     const el = $("message");
@@ -35,6 +36,14 @@
     const node = Object.assign(document.createElement(tag), props);
     node.append(...children);
     return node;
+  }
+
+  function showAdminPage(id) {
+    for (const tab of document.querySelectorAll(".admin-nav [role=tab]")) {
+      const selected = tab.getAttribute("aria-controls") === id;
+      tab.setAttribute("aria-selected", String(selected));
+    }
+    for (const panel of document.querySelectorAll("#app [role=tabpanel]")) panel.hidden = panel.id !== id;
   }
 
   async function loadSettings() {
@@ -71,6 +80,11 @@
         say(`Saved ${d.url}`);
         await loadCimd();
       }));
+      const copy = el("button", { type: "button", className: "secondary" }, "Copy to Clipboard");
+      copy.addEventListener("click", () => run(async () => {
+        await navigator.clipboard.writeText(area.value);
+        say(`Copied ${d.name} CIMD JSON to clipboard.`);
+      }));
       const del = el("button", { type: "button", className: "danger" }, d.builtin ? "Reset to default" : "Delete");
       del.disabled = d.builtin && !d.modified;
       del.addEventListener("click", () => run(async () => {
@@ -83,8 +97,70 @@
       const title = el("strong", {}, d.name);
       if (d.modified && d.builtin) title.append(el("span", { className: "badge" }, "edited"));
       if (!d.builtin) title.append(el("span", { className: "badge" }, "custom"));
-      root.append(el("div", { className: "doc" }, title, " ", link, area, el("div", { className: "actions" }, save, del)));
+      root.append(el("div", { className: "doc" }, title, " ", link, area, el("div", { className: "actions" }, save, copy, del)));
     }
+  }
+
+  async function loadInspector() {
+    const { events } = await api("GET", "/inspector");
+    const root = $("inspector-events");
+    root.replaceChildren();
+    if (!events.length) {
+      root.append(el("p", { className: "inspector-empty" }, "Waiting for an authenticated MCP request."));
+      return;
+    }
+    for (const event of events) {
+      const details = Object.entries(event.details).map(([key, value]) => {
+        const shown = Array.isArray(value) ? (value.length ? value.join(", ") : "none") : value === null || value === "" ? "none" : String(value);
+        return el("div", { className: "inspector-detail" }, el("dt", {}, key), el("dd", {}, shown));
+      });
+      root.append(el("article", { className: `inspector-event ${event.kind}` },
+        el("div", { className: "inspector-event-title" }, el("strong", {}, event.title), el("time", { dateTime: event.at }, new Date(event.at).toLocaleTimeString())),
+        el("dl", {}, ...details)));
+    }
+  }
+
+  async function loadTokenDiagnostics() {
+    const diagnostics = await api("GET", "/token-diagnostics");
+    const root = $("token-diagnostics-content");
+    root.replaceChildren();
+    const sections = [
+      ["Latest MCP caller access token", diagnostics.mcpAccessToken, "No verified MCP access token has been seen since this process started."],
+      ["MCP client ID token", diagnostics.mcpClientIdToken, "The MCP client keeps its ID token; it is not sent to this server."],
+      ["Admin console ID token", diagnostics.adminIdToken, "No Ping ID token has been recorded for an admin login in this process."],
+      ["FHIR agent access token", diagnostics.fhirAccessToken, "No FHIR service token has been acquired in this process. This appears when FHIR_AUTH=client_credentials and a FHIR request obtains a token."],
+      ["Latest rejected admin ID token", diagnostics.rejectedAdminIdToken, "No admin Ping sign-in has been rejected since this process started."],
+      ["Latest rejected MCP access token", diagnostics.rejectedMcpAccessToken, "No MCP access token has been rejected since this process started."],
+    ];
+    for (const [title, snapshot, emptyMessage] of sections) {
+      const article = el("article", { className: "token-snapshot" });
+      article.append(el("h3", {}, title));
+      if (snapshot && snapshot.available === false) {
+        article.append(el("p", { className: "note" }, snapshot.reason));
+      } else if (snapshot) {
+        article.append(el("p", { className: "token-meta" }, `${snapshot.format} | ${snapshot.verification} | observed ${new Date(snapshot.observedAt).toLocaleString()}`));
+        if (snapshot.rejectionReason) article.append(el("p", { className: "token-rejection" }, `Rejected: ${snapshot.rejectionReason}`));
+        const code = el("code", {}, JSON.stringify(snapshot.claims ?? {}, null, 2));
+        article.append(el("pre", {}, code));
+      } else {
+        article.append(el("p", { className: "note" }, emptyMessage));
+      }
+      root.append(article);
+    }
+  }
+
+  function openInspector() {
+    $("inspector-panel").hidden = false;
+    $("inspector-launcher").setAttribute("aria-expanded", "true");
+    run(loadInspector);
+    clearInterval(inspectorTimer);
+    inspectorTimer = setInterval(() => run(loadInspector), 2000);
+  }
+
+  function closeInspector() {
+    $("inspector-panel").hidden = true;
+    $("inspector-launcher").setAttribute("aria-expanded", "false");
+    clearInterval(inspectorTimer);
   }
 
   async function run(fn) {
@@ -112,8 +188,17 @@
   async function enter() {
     $("login").hidden = true;
     $("app").hidden = false;
+    showAdminPage("settings");
     await loadSettings();
     await loadCimd();
+    await loadTokenDiagnostics();
+  }
+
+  async function showLoginMethods() {
+    const methods = await api("GET", "/login-methods");
+    $("login-form").hidden = !methods.password;
+    $("login-oidc").hidden = !methods.oidc;
+    $("login-divider").hidden = !(methods.password && methods.oidc);
   }
 
   $("login-form").addEventListener("submit", (event) => {
@@ -125,10 +210,33 @@
       await enter();
     });
   });
+  $("login-oidc").addEventListener("click", () => location.assign("/admin/oidc/start"));
+
+  for (const tab of document.querySelectorAll(".admin-nav [role=tab]")) {
+    tab.addEventListener("click", () => showAdminPage(tab.getAttribute("aria-controls")));
+  }
 
   $("logout").addEventListener("click", () => run(async () => {
     await api("POST", "/logout", {});
+    closeInspector();
     showLogin();
+  }));
+
+  $("inspector-launcher").addEventListener("click", () => {
+    if ($("inspector-panel").hidden) openInspector();
+    else closeInspector();
+  });
+  $("inspector-close").addEventListener("click", closeInspector);
+  $("inspector-clear").addEventListener("click", () => run(async () => {
+    await api("DELETE", "/inspector");
+    await loadInspector();
+  }));
+
+  $("token-refresh").addEventListener("click", () => run(loadTokenDiagnostics));
+  $("token-clear").addEventListener("click", () => run(async () => {
+    await api("DELETE", "/token-diagnostics");
+    say("In-memory token snapshots cleared.");
+    await loadTokenDiagnostics();
   }));
 
   $("settings-form").addEventListener("submit", (event) => {
@@ -181,6 +289,10 @@
       await enter();
     } catch {
       showLogin();
+      await run(showLoginMethods);
+      const params = new URLSearchParams(location.search);
+      if (params.has("loginError")) say("Ping sign-in failed. Check your authorization server setup and admin allowlist.", true);
+      history.replaceState(null, "", location.pathname);
     }
   });
 })();

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const PUBLIC_URL = "https://mcp.example.test/mcp";
+const CIMD_BASE_URL = "https://cimd.example.test/cimd/";
 const USER = "admin-user";
 const PASS = "correct horse battery";
 const FHIR_SECRET = "super-secret-fhir-value";
@@ -23,10 +24,11 @@ before(async () => {
   Object.assign(process.env, {
     MCP_TRANSPORT: "http",
     MCP_PUBLIC_URL: PUBLIC_URL,
+    MCP_CIMD_BASE_URL: "https://cimd.example.test/cimd",
     OAUTH_ISSUER: "https://issuer.example.test/oauth2",
     OAUTH_REQUIRED_SCOPES: "fhir-mcp:read",
     OAUTH_CLIENT_MODE: "cimd",
-    OAUTH_CIMD_CLIENT_ID_PATTERNS: "https://mcp.example.test/cimd/*",
+    OAUTH_CIMD_CLIENT_ID_PATTERNS: "https://cimd.example.test/cimd/*",
     MCP_PATIENT_SCOPED: "false",
     FHIR_BASE_URL: "http://127.0.0.1:1/fhir",
     FHIR_AUTH: "client_credentials",
@@ -76,10 +78,22 @@ describe("admin console", () => {
   test("serves the page with a strict CSP and requires a session for the API", async () => {
     const page = await fetch(`${base}/admin`);
     assert.equal(page.status, 200);
+    assert.equal(page.headers.get("www-authenticate"), null);
     assert.match(page.headers.get("content-security-policy") ?? "", /script-src 'self'/);
-    for (const path of ["/admin/api/settings", "/admin/api/export", "/admin/api/cimd"]) {
+    assert.deepEqual((await call("GET", "/admin/api/login-methods")).body, { password: true, oidc: false });
+    assert.equal((await call("GET", "/admin/oidc/start")).status, 404);
+    for (const path of ["/admin/api/settings", "/admin/api/export", "/admin/api/cimd", "/admin/api/inspector", "/admin/api/token-diagnostics"]) {
       assert.equal((await call("GET", path)).status, 401);
     }
+  });
+
+  test("token diagnostics are admin-session protected and CSRF-protected for clearing", async () => {
+    const { cookie, csrf } = await login();
+    const snapshot = await call("GET", "/admin/api/token-diagnostics", { cookie });
+    assert.equal(snapshot.status, 200);
+    assert.equal(snapshot.body.mcpClientIdToken.available, false);
+    assert.equal((await call("DELETE", "/admin/api/token-diagnostics", { cookie })).status, 403);
+    assert.equal((await call("DELETE", "/admin/api/token-diagnostics", { cookie, csrf })).status, 200);
   });
 
   test("rejects bad credentials and sets a hardened cookie on success", async () => {
@@ -103,6 +117,13 @@ describe("admin console", () => {
     assert.equal(byKey.FHIR_CLIENT_SECRET.isSet, true);
     assert.ok(!res.text.includes(FHIR_SECRET));
     assert.ok(!("MCP_ADMIN_PASSWORD" in byKey) && !res.text.includes(PASS));
+  });
+
+  test("inspector data is session-protected and can be cleared with CSRF", async () => {
+    const { cookie, csrf } = await login();
+    assert.deepEqual((await call("GET", "/admin/api/inspector", { cookie })).body.events, []);
+    assert.equal((await call("DELETE", "/admin/api/inspector", { cookie })).status, 403);
+    assert.equal((await call("DELETE", "/admin/api/inspector", { cookie, csrf })).status, 200);
   });
 
   test("writes need the CSRF token and a same-origin Origin", async () => {
@@ -155,11 +176,11 @@ describe("admin console", () => {
     const doc = { client_name: "Mine", redirect_uris: ["https://example.com/cb"], client_id: "https://attacker.example/x.json", token_endpoint_auth_method: "none" };
     const put = await call("PUT", "/admin/api/cimd/my-client", { cookie, csrf, body: { document: doc } });
     assert.equal(put.status, 200);
-    assert.equal(put.body.url, "https://mcp.example.test/cimd/my-client.json");
+    assert.equal(put.body.url, `${CIMD_BASE_URL}my-client.json`);
 
     const served = await call("GET", "/cimd/my-client.json");
     assert.equal(served.status, 200);
-    assert.equal(served.body.client_id, "https://mcp.example.test/cimd/my-client.json");
+    assert.equal(served.body.client_id, `${CIMD_BASE_URL}my-client.json`);
     assert.deepEqual(served.body.redirect_uris, ["https://example.com/cb"]);
 
     // Edit a built-in, then reset it.
@@ -177,6 +198,8 @@ describe("admin console", () => {
   test("CIMD validation rejects unsafe documents and names", async () => {
     const { cookie, csrf } = await login();
     const put = (name: string, document: unknown) => call("PUT", `/admin/api/cimd/${name}`, { cookie, csrf, body: { document } });
+    assert.equal((await put("vscode", { redirect_uris: ["http://127.0.0.1:*"] })).status, 200);
+    assert.equal((await put("wildcard-host", { redirect_uris: ["https://example.com:*"] })).status, 400);
     assert.equal((await put("a", { redirect_uris: ["http://evil.example/cb"] })).status, 400);
     assert.equal((await put("a", { redirect_uris: ["https://ok.example/cb"], client_secret: "x" })).status, 400);
     assert.equal((await put("a", { redirect_uris: ["https://ok.example/cb"], token_endpoint_auth_method: "client_secret_basic" })).status, 400);

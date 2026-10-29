@@ -2,6 +2,7 @@ import axios from "axios";
 import { config } from "./config.js";
 import { getAccessToken, clearTokenCache } from "./auth.js";
 import { FHIR_ID } from "./fhir-id.js";
+import { recordFhirRequest } from "./inspector.js";
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
@@ -49,6 +50,7 @@ async function fhirRequest<T = unknown>(options: FhirRequestOptions): Promise<T>
     if (token) {
       authHeaders.Authorization = `Bearer ${token}`;
     }
+    recordFhirRequest(options.method, options.path, token);
 
     const response = await client.request<T>({
       method: options.method,

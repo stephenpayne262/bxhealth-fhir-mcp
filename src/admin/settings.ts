@@ -16,6 +16,7 @@ export interface SettingMeta {
 
 export const SETTINGS: SettingMeta[] = [
   { key: "MCP_PUBLIC_URL", group: "Server", description: "Canonical public https URL of /mcp; also the default token audience." },
+  { key: "MCP_CIMD_BASE_URL", group: "Server", description: "Public HTTPS directory containing client metadata documents; defaults to /cimd/ under MCP_PUBLIC_URL." },
   { key: "MCP_READ_ONLY", group: "Server", description: "true hides and blocks every write tool." },
   { key: "MCP_PATIENT_SCOPED", group: "Server", description: "true limits each caller to their own patient's records (requires MCP_READ_ONLY=true)." },
   { key: "MCP_ALLOWED_ORIGINS", group: "Server", description: "Comma-separated browser origins allowed to call /mcp." },

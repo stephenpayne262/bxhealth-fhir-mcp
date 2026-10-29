@@ -13,6 +13,7 @@ export function validateCimdDocument(value: unknown): Doc {
   const uris = doc.redirect_uris;
   if (!Array.isArray(uris) || uris.length === 0) throw new Error("redirect_uris must be a non-empty array");
   for (const uri of uris) {
+    if (uri === "http://127.0.0.1:*") continue;
     let url: URL;
     try {
       if (typeof uri !== "string") throw new Error();
@@ -44,8 +45,11 @@ export function validateCimdDocument(value: unknown): Doc {
 export class CimdStore {
   private readonly builtins = new Map<string, Doc>();
   private readonly edits = new Map<string, Doc>();
+  private readonly cimdBaseUrl: string;
 
-  constructor(private readonly publicUrl: string, edits: Record<string, Doc>, dir = join(__dirname, "../../cimd")) {
+  constructor(publicUrl: string, edits: Record<string, Doc>, dir = join(__dirname, "../../cimd"), cimdBaseUrl?: string) {
+    const baseUrl = cimdBaseUrl ?? new URL("/cimd/", publicUrl).href;
+    this.cimdBaseUrl = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
     for (const file of readdirSync(dir)) {
       if (!file.endsWith(".json")) continue;
       const name = file.slice(0, -5);
@@ -55,7 +59,7 @@ export class CimdStore {
   }
 
   url(name: string): string {
-    return new URL(`/cimd/${name}.json`, this.publicUrl).href;
+    return new URL(`${name}.json`, this.cimdBaseUrl).href;
   }
 
   get(name: string): Doc | undefined {

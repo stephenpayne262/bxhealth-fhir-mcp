@@ -100,13 +100,17 @@ take precedence. `.env` is gitignored; never commit real credentials.
 | --- | --- | --- |
 | `FHIR_BASE_URL` | required | FHIR R4 base URL, including the `/fhir` path |
 | `MCP_TRANSPORT` | `stdio` | `stdio` or `http` |
+| `MCP_LOG_LEVEL` | `info` | `info` or `debug`; debug adds admin OIDC diagnostics, including the `sub` of a rejected admin login. Tokens and nonces are never logged |
 | `PORT` / `HOST` | `3000` / `0.0.0.0` | HTTP listen port and address |
 | `MCP_READ_ONLY` | `true` | Expose only tools that cannot change FHIR data (see [Tools](#tools)) |
 | `MCP_PATIENT_SCOPED` | `true` | HTTP only. Each caller sees only their own patient's data: tokens must carry the patient claim, patient-data searches get `patient=Patient/{id}` forced on, every result must reference that patient, and tools that can't be limited are hidden. Requires `MCP_READ_ONLY=true`. See `src/patient-scope.ts` |
 | `OAUTH_PATIENT_CLAIM` | `patient` | Access token claim with the caller's FHIR Patient id (`123`, `Patient/123` or an absolute `.../Patient/123`). A token without it gets 403 |
 | `MCP_SESSION_IDLE_MINUTES` | `30` | Close HTTP sessions idle this long |
 | `MCP_MAX_SESSIONS` | `100` | Refuse new HTTP sessions (`503`) beyond this many |
-| `MCP_ADMIN` / `MCP_ADMIN_PASSWORD` | none | Enable the [admin console](#admin-console). Set both; password at least 12 characters |
+| `MCP_ADMIN` / `MCP_ADMIN_PASSWORD` | none | Optional static [admin console](#admin-console) login. Set both; password at least 12 characters |
+| `MCP_ADMIN_OIDC_CLIENT_SECRET` | none | Enable Ping OIDC admin login for client ID `mcpadmin`; requires allowed subjects |
+| `MCP_ADMIN_OIDC_ALLOWED_SUBJECTS` | none | Comma-separated OIDC `sub` claim values allowed to administer the console |
+| `MCP_ADMIN_OIDC_TOKEN_AUTH_METHOD` | `client_secret_basic` | OIDC token endpoint client authentication: `client_secret_basic` or `client_secret_post` |
 | `MCP_DATA_DIR` | temp directory | Where admin console edits are saved |
 | `MCP_ALLOWED_ORIGINS` | none | Comma-separated browser origins allowed to call `/mcp` (CORS). Requests without an `Origin` header (CLI and desktop clients) are always allowed |
 
@@ -115,6 +119,7 @@ take precedence. `.env` is gitignored; never commit real credentials.
 | Variable | Default | Description |
 | --- | --- | --- |
 | `MCP_PUBLIC_URL` | required | The URL clients use to reach `/mcp`, e.g. `http://localhost:3000/mcp` or `https://fhir-mcp.example.com/mcp`. This is the OAuth resource identifier. Set it explicitly behind a load balancer; it is never derived from request headers |
+| `MCP_CIMD_BASE_URL` | `/cimd/` under `MCP_PUBLIC_URL` | Public HTTPS directory containing CIMD JSON. For local Docker with GitHub-hosted metadata, set this to that GitHub Pages directory; AIC cannot fetch localhost metadata |
 | `OAUTH_ISSUER` | required | The authorization server's issuer, **exactly** as it appears in the token's `iss` claim. AIC includes `:443`, e.g. `https://<tenant>.forgeblocks.com:443/am/oauth2/realms/root/realms/alpha` |
 | `OAUTH_REQUIRED_SCOPES` | `fhir-mcp:read` | Space-separated scopes every token must carry |
 | `OAUTH_CLIENT_MODE` | `public` | Which clients' tokens are accepted. `public`: pre-registered client IDs. `cimd`: client IDs that are HTTPS URLs of Client ID Metadata Documents ([docs/aic-setup.md](docs/aic-setup.md), section 8). Setting the other mode's variable is a startup error |
@@ -273,16 +278,25 @@ and `/cimd/vscode.json`, plus any documents added in the
 equivalent). Until the authorization server advertises CIMD support in its
 metadata, Claude.ai needs the document URL entered by hand as the connector's
 OAuth Client ID (Advanced settings).
-Each document's client ID uses the origin of `MCP_PUBLIC_URL`; no OAuth is
-required to fetch it. Use a public HTTPS host reachable by AIC, not localhost.
+Each document's client ID is `<MCP_CIMD_BASE_URL><name>.json`; with
+`MCP_CIMD_BASE_URL` unset (the Kubernetes default) that is this server's own
+`/cimd/` path. No OAuth is required to fetch a document. Use a public HTTPS
+host reachable by AIC, not localhost: for local Docker, publish the documents
+elsewhere (for example GitHub Pages) and point `MCP_CIMD_BASE_URL` there.
 Callback URIs remain on the client machine. See [cimd/README.md](cimd/README.md)
 and the [Kubernetes deployment guide](infra/k8s/README.md) for cutover steps.
 
 ## Admin console
 
 Set `MCP_ADMIN` and `MCP_ADMIN_PASSWORD` (at least 12 characters; both or
-neither) to enable `/admin` in HTTP mode. These two can only come from the
-environment. Sign in to:
+neither) for static login, or configure `MCP_ADMIN_OIDC_CLIENT_SECRET` and
+`MCP_ADMIN_OIDC_ALLOWED_SUBJECTS` for Ping OIDC login. OIDC uses the configured
+`OAUTH_ISSUER` for discovery, client ID `mcpadmin`, authorization code with
+PKCE, and the callback `<MCP_PUBLIC_URL origin>/admin/oidc/callback`. Register
+that exact callback URL in AIC. The OIDC secret and subject allowlist are
+environment-only; the default token endpoint auth method is
+`client_secret_basic`. AIC setup for the `mcpadmin` client:
+[docs/aic-setup.md](docs/aic-setup.md#10-admin-console-login-client). Sign in to:
 
 - Edit every setting in the tables above except `MCP_TRANSPORT`, `PORT`,
   `HOST` and `MCP_DATA_DIR`. The whole configuration is validated before it is
@@ -294,7 +308,18 @@ environment. Sign in to:
 - Add, edit, and delete CIMD documents served at `/cimd/<name>.json`. Changes
   apply immediately. `client_id` is always forced to the document's own URL;
   documents are limited to 5 KB, must be public clients, and allow only https
-  (or localhost http) redirect URIs. Deleting an edited built-in restores it.
+  (or localhost http) redirect URIs, plus `http://127.0.0.1:*` for clients
+  with a dynamic loopback port. Deleting an edited built-in restores it.
+- **Admin only, view tokens**: decoded claims (never raw tokens) of the latest
+  verified MCP access token, admin ID token, and FHIR service token, plus the
+  latest *rejected* admin ID token and MCP access token with the reason. Kept
+  in memory only; **Clear snapshots** removes them. An MCP client's own ID
+  token is never sent to this server, so it can't be shown.
+- The request inspector (bottom-left button) traces MCP and FHIR calls.
+
+To debug a rejected Ping admin login, set `MCP_LOG_LEVEL=debug` and recreate
+the container (no rebuild); the log names the failed check and, for an
+allowlist failure, the rejected `sub`. Set it back to `info` afterwards.
 
 Saved changes live in `admin-overrides.json` under `MCP_DATA_DIR` (default: a
 temp directory; set it to a mounted volume to keep changes) and override the

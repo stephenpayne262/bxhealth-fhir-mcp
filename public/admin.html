@@ -21,10 +21,34 @@
         <label>Password <input id="password" name="password" type="password" autocomplete="current-password" required></label>
         <button type="submit">Sign in</button>
       </form>
+      <div id="login-divider" class="login-divider" hidden>or</div>
+      <button id="login-oidc" type="button" class="ping-login" hidden><span aria-hidden="true">P</span> Login with Ping</button>
     </section>
 
     <div id="app" hidden>
-      <section>
+      <nav class="admin-nav" role="tablist" aria-label="Admin pages">
+        <button id="tab-settings" type="button" role="tab" aria-selected="true" aria-controls="settings">Settings</button>
+        <button id="tab-cimd" type="button" role="tab" aria-selected="false" aria-controls="cimd">CIMD client documents</button>
+        <button id="tab-token-diagnostics" type="button" role="tab" aria-selected="false" aria-controls="token-diagnostics">Admin only, view tokens</button>
+      </nav>
+      <button id="inspector-launcher" type="button" aria-label="Open request inspector" title="Request inspector">
+        <span aria-hidden="true"></span>
+      </button>
+      <aside id="inspector-panel" aria-labelledby="inspector-title" hidden>
+        <div class="inspector-heading">
+          <div><span class="eyebrow">LIVE TRACE</span><h2 id="inspector-title">Request inspector</h2></div>
+          <div class="actions">
+            <button id="inspector-clear" type="button" class="secondary">Clear</button>
+            <button id="inspector-close" type="button" class="secondary" aria-label="Close inspector">Close</button>
+          </div>
+        </div>
+        <p class="inspector-note">Authorization server issues the agent token. MCP verifies it, then uses a separate FHIR service token when configured. Raw tokens and clinical values are never retained here.</p>
+        <div class="inspector-flow" aria-label="Token flow">
+          <span>Agent</span><b aria-hidden="true">&rarr;</b><span>Authorization server</span><b aria-hidden="true">&rarr;</b><span>MCP</span><b aria-hidden="true">&rarr;</b><span>FHIR</span>
+        </div>
+        <div id="inspector-events" aria-live="polite"></div>
+      </aside>
+      <section id="settings" role="tabpanel" aria-labelledby="tab-settings">
         <div class="section-heading">
           <h2>Settings</h2>
           <div class="actions">
@@ -38,7 +62,7 @@
         <form id="settings-form"><div id="settings"></div><button type="submit">Save and restart</button></form>
       </section>
 
-      <section>
+      <section id="cimd" role="tabpanel" aria-labelledby="tab-cimd" hidden>
         <h2>CIMD client documents</h2>
         <p class="note">Served publicly at <code>/cimd/&lt;name&gt;.json</code>. The <code>client_id</code> is always set to the document's own URL. Changes apply immediately. Deleting a built-in document restores its default. For a client to be accepted, its URL must also match <code>OAUTH_CIMD_CLIENT_ID_PATTERNS</code>, and your authorization server must allow it.</p>
         <div id="cimd-list"></div>
@@ -54,6 +78,18 @@
 }</textarea></label>
           <button type="submit">Add document</button>
         </form>
+      </section>
+
+      <section id="token-diagnostics" role="tabpanel" aria-labelledby="tab-token-diagnostics" hidden>
+        <div class="section-heading">
+          <h2 id="token-diagnostics-title">Admin only, view tokens</h2>
+          <div class="actions">
+            <button id="token-refresh" type="button" class="secondary">Refresh</button>
+            <button id="token-clear" type="button" class="danger">Clear snapshots</button>
+          </div>
+        </div>
+        <p class="note">Shows decoded claims only. Raw tokens are never stored. Verified snapshots passed signature checks; decoded-unverified snapshots did not, so treat their claims as untrusted. Rejected sections show the latest failed token of each type and why it failed. Snapshots stay in memory and show only the latest token of each type.</p>
+        <div id="token-diagnostics-content" aria-live="polite"></div>
       </section>
     </div>
   </main>

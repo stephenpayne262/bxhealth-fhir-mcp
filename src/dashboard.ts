@@ -19,10 +19,23 @@ export interface DashboardReport {
 
 interface DashboardOptions {
   publicUrl: string;
+  cimdBaseUrl?: string;
   issuer: string;
   jwksUri?: string;
   fetcher?: typeof fetch;
 }
+
+const CIMD_REDIRECT_URIS: Record<string, string[]> = {
+  "claude-code": ["http://localhost:8765/callback"],
+  "gemini-cli": ["http://localhost:7777/oauth/callback"],
+  "mcp-inspector": [
+    "http://127.0.0.1:6274/oauth/callback",
+    "http://127.0.0.1:6274/oauth/callback/debug",
+    "http://localhost:6274/oauth/callback",
+    "http://localhost:6274/oauth/callback/debug",
+  ],
+  vscode: ["http://127.0.0.1:*"],
+};
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -31,6 +44,7 @@ function record(value: unknown): value is Record<string, unknown> {
 export function createDashboardProbe(options: DashboardOptions): () => Promise<DashboardReport> {
   const { publicUrl, issuer, jwksUri, fetcher = fetch } = options;
   const origin = new URL(publicUrl).origin;
+  const cimdBaseUrl = options.cimdBaseUrl ?? new URL("/cimd/", publicUrl).href;
   let cached: DashboardReport | undefined;
   let inFlight: Promise<DashboardReport> | undefined;
 
@@ -101,14 +115,21 @@ export function createDashboardProbe(options: DashboardOptions): () => Promise<D
       }, "Unauthenticated requests are rejected with HTTP 401 and OAuth discovery metadata."),
       ...["claude-code", "gemini-cli", "mcp-inspector", "vscode"].map(name =>
         check(`cimd-${name}`, `CIMD: ${name}`, async () => {
-          const url = `${origin}/cimd/${name}.json`;
+          const url = new URL(`${name}.json`, cimdBaseUrl).href;
           const response = await request(url);
           if (response.status !== 200 || !(response.headers.get("content-type") ?? "").includes("application/json")) return false;
           const text = await response.text();
           if (Buffer.byteLength(text) > 5 * 1024) return false;
           const value: unknown = JSON.parse(text);
-          return record(value) && value.client_id === url && value.token_endpoint_auth_method === "none" && Array.isArray(value.redirect_uris) && value.redirect_uris.length > 0;
-        }, "Public JSON, no redirects, at most 5 KB, and matching client ID.")),
+          if (!record(value)
+            || value.client_id !== url
+            || value.token_endpoint_auth_method !== "none"
+            || !Array.isArray(value.redirect_uris)
+            || typeof value.scope !== "string") return false;
+          const redirectUris: unknown[] = value.redirect_uris;
+          return CIMD_REDIRECT_URIS[name].every(uri => redirectUris.includes(uri))
+            && value.scope.split(/\s+/).includes("fhir-mcp:read");
+        }, "Public JSON, no redirects, at most 5 KB, matching client ID, expected callback URIs, and required scope.")),
       check("aic-discovery", "AIC issuer discovery", async () => Boolean(await discovery), "Issuer metadata is reachable and the issuer matches exactly."),
       check("aic-jwks", "AIC signing keys", async () => {
         const metadata = await discovery;
@@ -139,8 +160,9 @@ function escapeHtml(value: string): string {
 export function registerDashboard(app: Express, options: DashboardOptions, version: string): void {
   const assets = join(__dirname, "../public");
   const template = readFileSync(join(assets, "index.html"), "utf8");
+  const cimdBaseUrl = options.cimdBaseUrl ?? new URL("/cimd/", options.publicUrl).href;
   const html = template.replaceAll("{{PUBLIC_URL}}", escapeHtml(options.publicUrl))
-    .replaceAll("{{ORIGIN}}", escapeHtml(new URL(options.publicUrl).origin))
+    .replaceAll("{{CIMD_BASE_URL}}", escapeHtml(cimdBaseUrl))
     .replaceAll("{{VERSION}}", escapeHtml(version));
   const probe = createDashboardProbe(options);
   for (const name of ["dashboard.js", "style.css"]) {

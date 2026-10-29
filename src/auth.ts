@@ -1,5 +1,6 @@
 import axios from "axios";
 import { config } from "./config.js";
+import { recordFhirToken } from "./inspector.js";
 
 /**
  * Outbound credentials for calls from this server to FHIR (FHIR_AUTH).
@@ -72,11 +73,12 @@ async function fetchAccessToken(): Promise<string> {
   try {
     const response = await axios.post<TokenResponse>(auth.tokenUrl, body.toString(), { headers, timeout: 10_000 });
 
-    const { access_token, expires_in } = response.data;
+    const { access_token, expires_in, token_type, scope } = response.data;
     if (!access_token) throw new Error("token response has no access_token");
     // expires_in is optional in RFC 6749; without it, refetch after 5 minutes.
     const lifetime = typeof expires_in === "number" && expires_in > 0 ? expires_in : 300;
     cachedToken = { accessToken: access_token, expiresAt: now + lifetime * 1000 };
+    recordFhirToken(access_token, token_type, lifetime, scope ?? auth.scope);
     return access_token;
   } catch (err: unknown) {
     const detail = axios.isAxiosError(err)
