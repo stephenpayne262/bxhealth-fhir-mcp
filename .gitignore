@@ -21,3 +21,7 @@ npm-debug.log*
 
 # OS
 .DS_Store
+evidence/
+
+# PingGateway distribution zip (96MB) - do not commit; rebuild per infra/pinggateway/LOCAL-IG.md
+gateway/

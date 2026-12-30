@@ -101,6 +101,15 @@ Each callback origin must also be in the tenant CSP's `form-action`
 `grant_types` here are informational: the AIC profile deny-lists them and
 always applies its own.
 
+VS Code sends a fresh loopback redirect each login and — as observed on
+VS Code 1.151 (2026-12-30) — may use **either** `http://127.0.0.1:<port>`
+**or** `http://localhost:<port>` between attempts. The document must list
+**both** wildcard forms (`http://127.0.0.1:*` and `http://localhost:*`);
+listing only `127.0.0.1:*` fails with `redirect_uri_mismatch` on the
+attempts that send `localhost`. The AIC profile's **Allow wildcard ports
+in redirect URIs** must be on, and the profile's own Redirection URIs
+should carry both forms as well.
+
 ## Gemini CLI
 
 Add the server to `~/.gemini/settings.json`, then run `/mcp auth bxhealth-fhir`

@@ -1,0 +1,95 @@
+{
+  "name": "bxhealth-mcp",
+  "comment": "PHASE 1 route for PingGateway 2026.9 (the version deployed in the rapid-hc namespace): OAuth 2.1 token validation against AIC rapid-hc JWKS + MCP validation + MCP audit. No policy enforcement: McpResourceUriProvider/McpActionProvider require 2026.11+; when the gateway is upgraded, replace this file with bxhealth-mcp.json. Needs no AIC-side setup (no IG agent, no AmService) beyond the token script's allowedResources. CAUTION: IG token-substitutes every string in this file, so never write a token-like pattern in prose; env values are bound in the properties block, and the route body references them by property name.",
+  "condition": "${find(request.uri.path, '^/bxhealth-mcp')}",
+  "properties": {
+    "gatewayBaseUrl": "${env['gatewayBaseUrl']}",
+    "mcpServerUrl": "${env['mcpServerUrl']}",
+    "aicIssuer": "${env['aicIssuer']}",
+    "requiredScope": "fhir-mcp:read"
+  },
+  "baseURI": "&{mcpServerUrl}",
+  "heap": [
+    {
+      "name": "AuditService",
+      "type": "AuditService",
+      "config": {
+        "eventHandlers": [
+          {
+            "class": "org.forgerock.audit.handlers.json.JsonAuditEventHandler",
+            "config": {
+              "name": "json",
+              "logDirectory": "&{ig.instance.dir}/audit",
+              "topics": ["access", "mcp"]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "rsFilter",
+      "type": "OAuth2ResourceServerFilter",
+      "config": {
+        "scopes": ["&{requiredScope}"],
+        "accessTokenResolver": {
+          "type": "StatelessAccessTokenResolver",
+          "config": {
+            "issuer": "&{aicIssuer}",
+            "secretsProvider": {
+              "type": "JwkSetSecretStore",
+              "config": {
+                "jwkUrl": "&{aicIssuer}/connect/jwk_uri",
+                "handler": "ClientHandler"
+              }
+            },
+            "verificationSecretId": "gateway.verification.aic.key"
+          }
+        }
+      }
+    }
+  ],
+  "handler": {
+    "type": "Chain",
+    "capture": "all",
+    "config": {
+      "filters": [
+        {
+          "type": "McpAuditFilter",
+          "config": {
+            "auditService": "AuditService"
+          }
+        },
+        {
+          "type": "UriPathRewriteFilter",
+          "config": {
+            "mappings": {
+              "/bxhealth-mcp": "/mcp"
+            }
+          }
+        },
+        {
+          "type": "McpProtectionFilter",
+          "config": {
+            "resourceId": "&{gatewayBaseUrl}/bxhealth-mcp",
+            "authorizationServerUri": "&{aicIssuer}",
+            "resourceServerFilter": "rsFilter",
+            "supportedScopes": ["&{requiredScope}"],
+            "resourceIdPointer": "/aud"
+          }
+        },
+        {
+          "type": "McpValidationFilter",
+          "config": {
+            "acceptedOrigins": ".*"
+          }
+        }
+      ],
+      "handler": {
+        "type": "ReverseProxyHandler",
+        "config": {
+          "soTimeout": "20 seconds"
+        }
+      }
+    }
+  }
+}

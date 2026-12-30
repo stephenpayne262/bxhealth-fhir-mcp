@@ -25,3 +25,42 @@ services:
       timeout: 5s
       retries: 3
     restart: unless-stopped
+
+  # PingGateway 2026.11.0, built from gateway/PingGateway-2026.11.0.zip with
+  # its bundled docker/Dockerfile (build steps in infra/pinggateway/LOCAL-IG.md).
+  # Fronts the MCP server at /bxhealth-mcp; routes and instance config are
+  # mounted from ./infra/pinggateway/ig-instance (read-only), and the
+  # route's &{...} properties are passed as container environment.
+  ig:
+    image: bxhealth/ig:2026.11.0
+    ports:
+      - "8080:8080"   # gateway traffic, plain HTTP (welcome page only)
+      - "8443:8443"   # gateway traffic over TLS (MCP route lives here)
+      - "8085:8085"   # admin console / Studio
+    volumes:
+      # Only config/ and keystore/ are mounted: IG writes tmp/, audit/ etc.
+      # directly under /var/gateway, so the instance root must stay
+      # container-writable.
+      - ./infra/pinggateway/ig-instance/config:/var/gateway/config:ro
+      - ./infra/pinggateway/ig-instance/keystore:/var/gateway/keystore:ro
+    environment:
+      gatewayBaseUrl: https://localhost:8443
+      mcpServerUrl: http://mcp:3000
+      aicIssuer: https://openam-rapid-hc.forgeblocks.com:443/am/oauth2/realms/root/realms/alpha
+      policyApplication: bxhealth-mcp
+      amUrl: https://openam-rapid-hc.forgeblocks.com/am
+      amRealm: /alpha
+      amAgentUsername: bxhealth-mcp-ig
+      # This AIC tenant renames its SSO session cookie (serverinfo cookieName;
+      # NOT the default iPlanetDirectoryPro). AmService discovery finds it, but
+      # pin it so the policy-evaluation call path cannot fall back to the
+      # default header and get 401 Access Denied from AM.
+      amSsoTokenHeader: 5081905b343bcce
+      # AmService agent password. The env resolver derives the variable name
+      # from the secret id: dots to underscores, uppercased ->
+      # IG_AGENT_PASSWORD. The value is Base64Encoded (set in .env, gitignored;
+      # source: headless/rapid-hc/backups/mcp-policy/*.pw.b64).
+      IG_AGENT_PASSWORD: ${IG_AGENT_PASSWORD_B64}
+    depends_on:
+      - mcp
+    restart: unless-stopped

@@ -1,0 +1,145 @@
+{
+  "name": "bxhealth-mcp",
+  "comment": "BX Health FHIR MCP behind PingGateway: OAuth 2.1 token validation (AIC rapid-hc) + per-tool MCP policy enforcement + MCP audit. Requires PingGateway 2026.11+ for the policy providers. Deploy per DEPLOY.md; secrets come from the gateway's secrets store, never this file. CAUTION: IG token-substitutes every string in this file, so never write a token-like pattern in prose; env values are bound once in the properties block, and the route body references them by property name.",
+  "condition": "${find(request.uri.path, '^/bxhealth-mcp')}",
+  "properties": {
+    "gatewayBaseUrl": "${env['gatewayBaseUrl']}",
+    "mcpServerUrl": "${env['mcpServerUrl']}",
+    "aicIssuer": "${env['aicIssuer']}",
+    "requiredScope": "fhir-mcp:read",
+    "policyApplication": "${env['policyApplication']}",
+    "amUrl": "${env['amUrl']}",
+    "amRealm": "${env['amRealm']}",
+    "amAgentUsername": "${env['amAgentUsername']}",
+    "amSsoTokenHeader": "${env['amSsoTokenHeader']}"
+  },
+  "baseURI": "&{mcpServerUrl}",
+  "heap": [
+    {
+      "name": "AuditService",
+      "type": "AuditService",
+      "config": {
+        "eventHandlers": [
+          {
+            "class": "org.forgerock.audit.handlers.json.JsonAuditEventHandler",
+            "config": {
+              "name": "json",
+              "logDirectory": "&{ig.instance.dir}/audit",
+              "topics": ["access", "mcp"]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "rsFilter",
+      "type": "OAuth2ResourceServerFilter",
+      "config": {
+        "scopes": ["&{requiredScope}"],
+        "accessTokenResolver": {
+          "type": "StatelessAccessTokenResolver",
+          "config": {
+            "issuer": "&{aicIssuer}",
+            "secretsProvider": {
+              "type": "JwkSetSecretStore",
+              "config": {
+                "jwkUrl": "&{aicIssuer}/connect/jwk_uri",
+                "handler": "ClientHandler"
+              }
+            },
+            "verificationSecretId": "gateway.verification.aic.key"
+          }
+        }
+      }
+    },
+    {
+      "name": "SecretsStore",
+      "type": "SystemAndEnvSecretStore",
+      "config": {}
+    },
+    {
+      "name": "AmService",
+      "type": "AmService",
+      "config": {
+        "url": "&{amUrl}",
+        "realm": "&{amRealm}",
+        "agent": {
+          "username": "&{amAgentUsername}",
+          "passwordSecretId": "ig.agent.password"
+        },
+        "ssoTokenHeader": "&{amSsoTokenHeader}",
+        "secretsProvider": "SecretsStore",
+        "version": "9.0.0"
+      }
+    }
+  ],
+  "handler": {
+    "type": "Chain",
+    "capture": "all",
+    "config": {
+      "filters": [
+        {
+          "type": "McpAuditFilter",
+          "config": {
+            "auditService": "AuditService"
+          }
+        },
+        {
+          "type": "UriPathRewriteFilter",
+          "config": {
+            "mappings": {
+              "/bxhealth-mcp": "/mcp"
+            }
+          }
+        },
+        {
+          "type": "McpProtectionFilter",
+          "config": {
+            "resourceId": "&{gatewayBaseUrl}/bxhealth-mcp",
+            "authorizationServerUri": "&{aicIssuer}",
+            "resourceServerFilter": "rsFilter",
+            "supportedScopes": ["&{requiredScope}"],
+            "resourceIdPointer": "/aud"
+          }
+        },
+        {
+          "type": "McpValidationFilter",
+          "config": {
+            "acceptedOrigins": ".*"
+          }
+        },
+        {
+          "comment": "Per-tool policy enforcement against the AIC alpha realm policy set (name in the policyApplication property). Policy objects created and live-tested 2026-12-30 (see POLICY-SET-SPEC.md); AmService now in the heap. Deny-by-absence: no applicable policy permit means deny.",
+          "type": "ConditionalFilter",
+          "config": {
+            "condition": "${contexts.mcp.clientRequest.method == 'tools/call' or contexts.mcp.clientRequest.method == 'tools/list'}",
+            "delegate": {
+              "type": "PolicyEnforcementFilter",
+              "config": {
+                "amService": "AmService",
+                "application": "&{policyApplication}",
+                "pepRealm": "&{amRealm}",
+                "claimsSubject": {
+                  "sub": "${contexts.oauth2.accessToken.info.sub}",
+                  "client_id": "${contexts.oauth2.accessToken.info.client_id}"
+                },
+                "resourceUriProvider": {
+                  "type": "McpResourceUriProvider"
+                },
+                "actionProvider": {
+                  "type": "McpActionProvider"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "handler": {
+        "type": "ReverseProxyHandler",
+        "config": {
+          "soTimeout": "20 seconds"
+        }
+      }
+    }
+  }
+}

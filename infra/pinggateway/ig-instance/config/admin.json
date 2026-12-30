@@ -1,0 +1,45 @@
+{
+  "mode": "DEVELOPMENT",
+  "connectors": [
+    { "port": 8080 },
+    {
+      "port": 8443,
+      "tls": {
+        "type": "ServerTlsOptions",
+        "config": {
+          "keyManager": {
+            "type": "SecretsKeyManager",
+            "config": {
+              "signingSecretId": "key.manager.secret.id",
+              "secretsProvider": {
+                "type": "KeyStoreSecretStore",
+                "config": {
+                  "file": "&{ig.instance.dir}/keystore/keystore.p12",
+                  "storePasswordSecretId": "keystore.pass",
+                  "storeType": "PKCS12",
+                  "secretsProvider": {
+                    "type": "Base64EncodedSecretStore",
+                    "config": {
+                      "secrets": {
+                        "keystore.pass": "cGFzc3dvcmQ="
+                      }
+                    }
+                  },
+                  "mappings": [
+                    {
+                      "secretId": "key.manager.secret.id",
+                      "aliases": ["ig"]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "adminConnector": {
+    "port": 8085
+  }
+}

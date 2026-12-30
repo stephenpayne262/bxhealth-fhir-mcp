@@ -1,0 +1,15 @@
+<configuration>
+  <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{40} - %msg%n</pattern>
+    </encoder>
+  </appender>
+  <!-- Capture the outbound policy evaluation request/response in detail -->
+  <logger name="org.forgerock.openig.openam.policy" level="TRACE"/>
+  <logger name="org.forgerock.openig.tools.am" level="TRACE"/>
+  <logger name="org.forgerock.openig.openam" level="DEBUG"/>
+  <logger name="org.forgerock.http" level="DEBUG"/>
+  <root level="INFO">
+    <appender-ref ref="STDOUT"/>
+  </root>
+</configuration>
