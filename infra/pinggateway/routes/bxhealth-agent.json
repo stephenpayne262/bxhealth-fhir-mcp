@@ -1,0 +1,93 @@
+{
+  "name": "bxhealth-agent",
+  "comment": "BX Health portal agent (Bex) route: the gateway performs the RFC 8693 token exchange on behalf of the portal. The portal forwards the MEMBER's access token in the X-Subject-Token header; this route exchanges it at AIC for the agent's delegated token (subject=member, client=agent), then forwards the delegated bearer to the downstream service. Client auth for the exchange leg rides on the endpointHandler chain (ClientSecretBasicAuthenticationFilter), NOT on this filter: OAuth2TokenExchangeFilter takes amService/endpoint + endpointHandler, subjectToken, scopes, audience, resource - no clientId keys. CAUTION: IG token-substitutes every string in this file, so never write a token-like pattern in prose. NOT YET DEPLOYED: needs the agent client secret in the env store and the Bex credential-mode change (see TOKEN-EXCHANGE-DESIGN.md).",
+  "condition": "${find(request.uri.path, '^/bxhealth-agent')}",
+  "properties": {
+    "mcpServerUrl": "${env['mcpServerUrl']}",
+    "aicIssuer": "${env['aicIssuer']}",
+    "amRealm": "${env['amRealm']}",
+    "amAgentUsername": "${env['amAgentUsername']}",
+    "amSsoTokenHeader": "${env['amSsoTokenHeader']}",
+    "agentClientId": "${env['agentClientId']}",
+    "agentScopes": "${env['agentScopes']}",
+    "agentAudience": "${env['agentAudience']}"
+  },
+  "baseURI": "&{mcpServerUrl}",
+  "heap": [
+    {
+      "name": "AgentSecrets",
+      "type": "SystemAndEnvSecretStore",
+      "config": {}
+    },
+    {
+      "name": "AmService-bxhealth",
+      "type": "AmService",
+      "config": {
+        "url": "&{aicIssuer}",
+        "realm": "&{amRealm}",
+        "agent": {
+          "username": "&{amAgentUsername}",
+          "passwordSecretId": "ig.agent.password"
+        },
+        "ssoTokenHeader": "&{amSsoTokenHeader}",
+        "secretsProvider": "AgentSecrets",
+        "version": "9.0.0"
+      }
+    },
+    {
+      "name": "ExchangeHandler",
+      "type": "Chain",
+      "config": {
+        "filters": [
+          {
+            "type": "ClientSecretBasicAuthenticationFilter",
+            "config": {
+              "clientId": "&{agentClientId}",
+              "clientSecretId": "bxhealth.agent.password",
+              "secretsProvider": "AgentSecrets"
+            }
+          }
+        ],
+        "handler": "ClientHandler"
+      }
+    }
+  ],
+  "handler": {
+    "type": "Chain",
+    "config": {
+      "filters": [
+        {
+          "type": "OAuth2TokenExchangeFilter",
+          "config": {
+            "amService": "AmService-bxhealth",
+            "endpointHandler": "ExchangeHandler",
+            "subjectToken": "${request.headers['X-Subject-Token'][0]}",
+            "subjectTokenType": "urn:ietf:params:oauth:token-type:access_token",
+            "requestedTokenType": "urn:ietf:params:oauth:token-type:access_token",
+            "scopes": ["&{agentScopes}"],
+            "audience": ["&{agentAudience}"]
+          }
+        },
+        {
+          "type": "HeaderFilter",
+          "config": {
+            "messageType": "REQUEST",
+            "remove": ["Authorization", "X-Subject-Token"],
+            "add": [
+              {
+                "name": "Authorization",
+                "value": "Bearer ${contexts.oauth2TokenExchange.issuedToken}"
+              }
+            ]
+          }
+        }
+      ],
+      "handler": {
+        "type": "ReverseProxyHandler",
+        "config": {
+          "soTimeout": "20 seconds"
+        }
+      }
+    }
+  }
+}

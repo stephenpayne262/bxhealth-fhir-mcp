@@ -38,6 +38,9 @@ published at their existing URLs, and the audience this route demands
 | [DEPLOY.md](DEPLOY.md) | Deployment to a cluster gateway, AIC-side prerequisites, verification, and the PingOne-Authorize-as-PDP alternative. |
 | [EVIDENCE-CAPTURE.md](EVIDENCE-CAPTURE.md) | Runbook for the demo verification beats: B1–B3 audit-evidence capture, C2 kill-switch, C4 token-wall ordering, D1 second CIMD client. Evidence lands in `evidence/` (gitignored). |
 | [V4-LIVE-DENY.md](V4-LIVE-DENY.md) | Exact AM console steps, timing expectations, and the demo/restore sequence for the live policy-deny flip. |
+| [TOKEN-EXCHANGE-DESIGN.md](TOKEN-EXCHANGE-DESIGN.md) | Design for the Bex-through-gateway flow: the `bxhealth-agent` route (gateway performs the RFC 8693 exchange), inputs needed, and open design decisions. |
+| [DUAL-AUDIENCE.md](DUAL-AUDIENCE.md) | Plan for array-valued `aud` tokens enabling direct + gateway endpoints simultaneously; verified facts, division of labor, runtime verification procedure. |
+| [routes/bxhealth-agent.json](routes/bxhealth-agent.json) | The agent token-exchange route (scaffolded, bytecode-verified filter shape, not yet deployed — see TOKEN-EXCHANGE-DESIGN.md). |
 | [ig-instance/](ig-instance/) | The local gateway instance: `config/` (admin.json + installed route copy) and `keystore/` (self-signed PKCS12, password `password`, local only). |
 
 ## Requirements
